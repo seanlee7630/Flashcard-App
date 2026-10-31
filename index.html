@@ -2220,7 +2220,7 @@ function mergeSigOf(o){
 function mergeAdds(out, incoming){ return mergeSigOf(out) !== mergeSigOf(incoming); }
 function applyRemote(data, rms, merge){
   var stats = data.stats || {};
-  var incoming = {decks:clone(data.decks), streak:{streakCount:stats.streakCount, lastStudiedDate:stats.lastStudiedDate, completedDates:stats.completedDates}, daily:stats.daily ? clone(stats.daily) : null,
+  var incoming = {decks:unpackDecks(clone(data.decks)), streak:{streakCount:stats.streakCount, lastStudiedDate:stats.lastStudiedDate, completedDates:stats.completedDates}, daily:stats.daily ? clone(stats.daily) : null,
                                     dailyTargets:data.dailyTargets ? clone(data.dailyTargets) : null, lifetimeBase:data.lifetimeBase ? clone(data.lifetimeBase) : null,
                   dailyProgress:data.dailyProgress ? clone(data.dailyProgress) : null,
                   reviewTargets:data.reviewTargets ? clone(data.reviewTargets) : null, reviewTargetsAt:Number(data.reviewTargetsAt) || 0};
@@ -2255,8 +2255,22 @@ function applyRemote(data, rms, merge){
 }
 
 /* writes: debounced, silent on failure, never blocks the UI */
+/* Firestore rejects arrays that directly contain arrays, and sentenceBreakdowns is one list per sentence. Wrap each list as {items:[...]} in the cloud copy and unwrap it on the way back. */
+function packDecks(decks){
+  var out = clone(decks);
+  out.forEach(function(d){ (d.cards || []).forEach(function(c){
+    if(Array.isArray(c.sentenceBreakdowns)) c.sentenceBreakdowns = c.sentenceBreakdowns.map(function(b){ return Array.isArray(b) ? {items:b} : b; });
+  }); });
+  return out;
+}
+function unpackDecks(decks){
+  (decks || []).forEach(function(d){ (d.cards || []).forEach(function(c){
+    if(Array.isArray(c.sentenceBreakdowns)) c.sentenceBreakdowns = c.sentenceBreakdowns.map(function(b){ return (b && !Array.isArray(b) && Array.isArray(b.items)) ? b.items : (Array.isArray(b) ? b : []); });
+  }); });
+  return decks;
+}
 function syncPayload(){
-  return {decks:clone(state.decks),
+  return {decks:packDecks(state.decks),
           stats:{streakCount:state.streak.streakCount, lastStudiedDate:state.streak.lastStudiedDate, completedDates:state.streak.completedDates.slice(), daily:clone(state.daily)},
           dailyTargets:clone(state.dailyTargets), lifetimeHours:clone(state.lifetimeHours), lifetimeBase:clone(state.lifetimeBase), dailyProgress:clone(state.dailyProgress),
           reviewTargets:clone(state.reviewTargets), reviewTargetsAt:state.reviewTargetsAt || 0};
@@ -2281,7 +2295,10 @@ function pushNow(){
   var ref = cloud.ref;
   /* a write the network never acknowledges must not leave the badge on "Syncing…" forever */
   var slow = setTimeout(function(){ if(cloud.pushing && cloud.status === 'syncing') setCloud('offline', 'Upload is taking too long. Your cards are safe on this device and will finish uploading when the connection recovers.'); }, 15000);
-  cloud.pushing = ref.set(payload, {merge:true}).then(function(){
+  var setP;
+  try{ setP = ref.set(payload, {merge:true}); }
+  catch(err){ clearTimeout(slow); cloud.inflightRev = -1; setCloud('offline', friendly(err)); return Promise.resolve(); }   /* invalid data throws synchronously: never leave the badge on Syncing */
+  cloud.pushing = setP.then(function(){
     clearTimeout(slow);
     state.meta.syncedRev = Math.max(state.meta.syncedRev, rev); persist();
     clearTimeout(cloud.retry);
