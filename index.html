@@ -629,6 +629,16 @@ select{
 .orb.lit .orb-code{color:#fcd34d}
 .orb-hrs{font-family:var(--font-mono);font-size:15px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .orb-pill{font-family:var(--font-mono);font-size:9.5px;line-height:1.4;padding:3px 7px;border-radius:999px;border:1px solid var(--etch-line);background:var(--etch);color:var(--muted);text-align:center}
+.orb{touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.orb-disc{position:relative;overflow:visible}
+.orb-ring{position:absolute;left:-5px;top:-5px;width:calc(100% + 10px);height:calc(100% + 10px);transform:rotate(-90deg);pointer-events:none;overflow:visible}
+.orb-ring circle{fill:none;stroke-width:3}
+.orb-ring .rt{stroke:rgba(255,255,255,.07)}
+.orb-ring .rp{stroke:#f6c34a;stroke-linecap:round;filter:drop-shadow(0 0 4px rgba(252,211,77,.7))}
+.orb.lit .orb-ring .rp{stroke:#fde68a}
+.orb.holding .orb-disc{transform:scale(.96)}
+.orb.ignite .orb-disc{animation:orbPop .8s ease-out 1}
+@keyframes orbPop{0%{transform:scale(1)}30%{transform:scale(1.12);box-shadow:0 0 44px 8px rgba(252,211,77,.8)}100%{transform:scale(1)}}
 .orb-pill span{display:inline-block;white-space:nowrap}
 .orb.lit .orb-pill{color:#f3e5ab;border-color:rgba(252,211,77,.4);background:rgba(245,158,11,.1)}
 /* ---- ritual portal ---- */
@@ -1079,34 +1089,6 @@ service cloud.firestore {
   </div>
 </div>
 
-<div class="portal" id="portal" role="dialog" aria-modal="true" aria-labelledby="portalTitle" tabindex="-1" hidden>
-  <div class="portal-inner">
-    <div class="portal-top">
-      <button class="icon-btn" data-action="portal-back" aria-label="Back to the altar"><span data-icon="left"></span></button>
-      <h2 id="portalTitle">Ritual Portal</h2>
-      <button class="icon-btn" id="portalTargetBtn" data-action="portal-target" aria-label="Set daily immersion target" aria-haspopup="dialog"><span data-icon="target"></span></button>
-    </div>
-    <div class="portal-scroll" id="portalScroll"><div id="portalBody"></div></div>
-  </div>
-</div>
-
-<div class="sheet-backdrop" id="targetSheet" hidden>
-  <div class="sheet frost" role="dialog" aria-modal="true" aria-labelledby="targetTitle" tabindex="-1">
-    <div class="sheet-head">
-      <div><h2 id="targetTitle">Daily immersion target</h2><p class="sheet-sub" id="targetSub"></p></div>
-      <button class="icon-btn" data-action="target-close" aria-label="Close"><span data-icon="x"></span></button>
-    </div>
-    <p class="tgt-copy">Hours of listening, YouTube, podcasts or any other input you want to log each day. Changes apply to today as well.</p>
-    <div class="stepper">
-      <button class="icon-btn" data-action="target-minus" aria-label="Decrease by 15 minutes"><span data-icon="minus"></span></button>
-      <div class="tgt-val"><b id="targetVal">2.0</b><span>hrs / day</span></div>
-      <button class="icon-btn" data-action="target-plus" aria-label="Increase by 15 minutes"><span data-icon="plus"></span></button>
-    </div>
-    <div class="chips" id="targetChips" role="group" aria-label="Quick targets"></div>
-    <div class="sheet-actions"><button class="btn primary wide" data-action="target-save"><span data-icon="check"></span>Save target</button></div>
-  </div>
-</div>
-
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -1175,6 +1157,7 @@ var hxLastBuzz = 0;
 function triggerHaptic(pattern){
   if(pattern === undefined) pattern = 12;
   if(pattern === 'light') pattern = 8;
+  else if(pattern === 'success') pattern = [14, 40, 22];
   else if(typeof pattern === 'string') pattern = 12;
   if(HX_IOS) return;
   if(typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
@@ -1437,7 +1420,7 @@ function reviewTarget(k){ var n = state.reviewTargets && Number(state.reviewTarg
 function r2(n){ return Math.round(n * 100) / 100; }
 function freshProgress(date){
   var o = {date:date};
-  ALTAR_LANGS.forEach(function(k){ o[k] = {inputMinutes:0, deckDone:false, outputDone:false, inAt:0, outAt:0, reviewsToday:0}; });
+  ALTAR_LANGS.forEach(function(k){ o[k] = {inputMinutes:0, deckDone:false, outputDone:false, inAt:0, outAt:0, reviewsToday:0, lit:false, litAt:0}; });
   return o;
 }
 function normalizeTracking(){
@@ -1452,7 +1435,8 @@ function normalizeTracking(){
     var e = (dp[k] && typeof dp[k] === 'object') ? dp[k] : {}, m = Math.round(Number(e.inputMinutes));
     dp[k] = {inputMinutes:(isFinite(m) && m >= 0) ? Math.min(1440, m) : 0, deckDone:!!e.deckDone, outputDone:!!e.outputDone,
              inAt:e.inAt >= 0 ? Number(e.inAt) : 0, outAt:e.outAt >= 0 ? Number(e.outAt) : 0,
-             reviewsToday:(isFinite(Number(e.reviewsToday)) && Number(e.reviewsToday) > 0) ? Math.round(Number(e.reviewsToday)) : 0};
+             reviewsToday:(isFinite(Number(e.reviewsToday)) && Number(e.reviewsToday) > 0) ? Math.round(Number(e.reviewsToday)) : 0,
+             lit:!!e.lit, litAt:e.litAt >= 0 ? Number(e.litAt) : 0};
   });
   /* daily review goals (cards per language). Kept apart from dailyTargets, which already holds the Altar's input-hour targets. */
   var rt = (state.reviewTargets && typeof state.reviewTargets === 'object') ? state.reviewTargets : {};
@@ -1579,8 +1563,7 @@ var el = {
   progress:$('#progress'), drag:$('#drag'), glow:$('#glow'), badgeGood:$('#badgeGood'), badgeAgain:$('#badgeAgain'),
   goodBtn:$('#goodBtn'), studyDone:$('#studyDone'), doneTitle:$('#doneTitle'), doneText:$('#doneText'), doneStats:$('#doneStats'),
   mapSheet:$('#mapSheet'), mapScroll:$('#mapScroll'), mapTrack:$('#mapTrack'), mapStats:$('#mapStats'), inspect:$('#inspect'),
-  altarBody:$('#altarBody'), portal:$('#portal'), portalBody:$('#portalBody'), portalScroll:$('#portalScroll'), targetSheet:$('#targetSheet'),
-  targetVal:$('#targetVal'), targetSub:$('#targetSub'), targetChips:$('#targetChips'),
+  altarBody:$('#altarBody'),
   toast:$('#toast')
 };
 $$('[data-icon]').forEach(function(n){ n.insertAdjacentHTML('afterbegin', icon(n.getAttribute('data-icon'), 22)); });
@@ -2173,11 +2156,12 @@ function mergeProgress(l, r){
   if(l.date !== r.date) return clone(l.date > r.date ? l : r);
   var o = {date:l.date};
   ALTAR_LANGS.forEach(function(k){
-    var a = l[k] || {}, c = r[k] || {}, ai = a.inAt || 0, ci = c.inAt || 0, ao = a.outAt || 0, co = c.outAt || 0;
+    var a = l[k] || {}, c = r[k] || {}, ai = a.inAt || 0, ci = c.inAt || 0, ao = a.outAt || 0, co = c.outAt || 0, al = a.litAt || 0, cl = c.litAt || 0;
     var inNew = ci > ai || (ci === ai && (c.inputMinutes || 0) > (a.inputMinutes || 0));
     o[k] = {inputMinutes:(inNew ? c : a).inputMinutes || 0, inAt:Math.max(ai, ci),
             outputDone:co === ao ? !!(a.outputDone || c.outputDone) : (co > ao ? !!c.outputDone : !!a.outputDone), outAt:Math.max(ao, co),
-            deckDone:!!(a.deckDone || c.deckDone), reviewsToday:Math.max(a.reviewsToday || 0, c.reviewsToday || 0)};
+            deckDone:!!(a.deckDone || c.deckDone), reviewsToday:Math.max(a.reviewsToday || 0, c.reviewsToday || 0),
+            lit:cl === al ? !!(a.lit || c.lit) : (cl > al ? !!c.lit : !!a.lit), litAt:Math.max(al, cl)};   /* the flame state goes to whichever device changed it last */
   });
   return o;
 }
@@ -2214,7 +2198,7 @@ function mergeData(L, R){
 function mergeSigOf(o){
   var decks = (o.decks || []).map(function(d){ return {id:d.id, name:d.name, lang:d.lang, cards:(d.cards || []).slice().sort(function(a, b){ return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; })}; }).sort(function(a, b){ return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
   var st = o.streak || {};
-  var pr = o.dailyProgress || {}, prog = {date:pr.date}; ALTAR_LANGS.forEach(function(k){ var x = pr[k] || {}; prog[k] = [x.inputMinutes || 0, !!x.deckDone, !!x.outputDone, x.reviewsToday || 0]; });
+  var pr = o.dailyProgress || {}, prog = {date:pr.date}; ALTAR_LANGS.forEach(function(k){ var x = pr[k] || {}; prog[k] = [x.inputMinutes || 0, !!x.deckDone, !!x.outputDone, x.reviewsToday || 0, !!x.lit]; });
   return JSON.stringify([decks, st.streakCount || 0, st.lastStudiedDate || null, (st.completedDates || []).slice().sort(), o.daily, prog, o.lifetimeBase || null, o.reviewTargets || null]);
 }
 function mergeAdds(out, incoming){ return mergeSigOf(out) !== mergeSigOf(incoming); }
@@ -2717,11 +2701,10 @@ function showSheet(node){
   var panel = node.firstElementChild;
   if(panel){ panel.scrollTop = 0; panel.focus(); }
 }
-function anySheetOpen(){ return !el.goalSheet.hidden || !el.sheet.hidden || !el.nameSheet.hidden || !el.pickSheet.hidden || !el.streakSheet.hidden || !el.mapSheet.hidden || !el.portal.hidden || !el.targetSheet.hidden; }
+function anySheetOpen(){ return !el.goalSheet.hidden || !el.sheet.hidden || !el.nameSheet.hidden || !el.pickSheet.hidden || !el.streakSheet.hidden || !el.mapSheet.hidden; }
 function closeAnySheet(){
   var was = anySheetOpen();
   el.goalSheet.hidden = true; el.sheet.hidden = true; el.nameSheet.hidden = true; el.pickSheet.hidden = true; el.streakSheet.hidden = true; el.mapSheet.hidden = true; el.inspect.hidden = true; mapView.sel = -1;
-  el.portal.hidden = true; el.targetSheet.hidden = true; portal.drag = null;
   editingId = null; editDeckId = null; nameMode = null; disarm();
   if(was && lastFocus && lastFocus.focus){ try{ lastFocus.focus(); }catch(e){} }
 }
@@ -3821,7 +3804,7 @@ function setMapLang(lang){
   mapView.lang = lang; mapView.sel = -1;
   renderMap(true);
 }
-/* ---------- three-flame altar + ritual portal ---------- */
+/* ---------- three-flame altar ---------- */
 var ALT_META = {
   en:{flag:'🇺🇸', code:'EN', name:'English', native:'English'},
   ja:{flag:'🇯🇵', code:'JP', name:'Japanese', native:'日本語'},
@@ -3839,7 +3822,8 @@ function vocabGoalDone(k){
   var count = p.reviewsToday || 0;
   return count >= reviewTarget(k) || (dueCountLang(k) === 0 && count > 0);
 }
-function isLit(k){ var p = state.dailyProgress[k]; return inputDone(k) && vocabGoalDone(k) && p.outputDone; }
+/* A flame is lit when its daily circle was long-pressed (dailyProgress[k].lit); the review, input-hour and output goals no longer gate it. */
+function isLit(k){ var p = state.dailyProgress[k]; return !!(p && p.lit); }
 function litCount(){ return ALTAR_LANGS.filter(isLit).length; }
 /* Cards of one language that still need review today: never reviewed, or due. Sample cards are demo content and never count. */
 function dueCountLang(k){
@@ -3869,8 +3853,14 @@ function evaluateDay(silent){
     lastLit[k] = l;
   });
   var s = state.streak, today = localDay(0);
+  if(litCount() < 3 && s.lastStudiedDate === today && s.completedDates.indexOf(today) >= 0 && state.meta && state.meta.flameCredit === today){
+    /* a flame was put out again after the Grand Flame had ignited today: take that day's credit back */
+    s.completedDates = s.completedDates.filter(function(d){ return d !== today; });
+    s.lastStudiedDate = s.completedDates.length ? s.completedDates[s.completedDates.length - 1] : null;
+    s.streakCount = Math.max(0, (s.streakCount || 0) - 1); res.dirty = true; state.meta.flameCredit = '';
+  }
   if(litCount() === 3){
-    if(s.lastStudiedDate !== today){
+    if(s.lastStudiedDate !== today){ if(state.meta) state.meta.flameCredit = today;
       s.streakCount = s.lastStudiedDate === localDay(-1) ? s.streakCount + 1 : 1;
       s.lastStudiedDate = today; res.grew = s.streakCount; res.dirty = true;
     }
@@ -3893,7 +3883,6 @@ function afterTracking(fromGrade){
     triggerHaptic([20, 40, 20]);
   }
   renderStreak(); renderAltar(); renderPills();
-  if(!el.portal.hidden) renderPortal(ev.newlyLit.indexOf(portal.lang) >= 0);
   return ev;
 }
 /* Derived changes (midnight rollover, vocabulary auto-complete) are stored on this device but are not counted as a learner edit, so a device that has done
@@ -3935,389 +3924,90 @@ function renderAltar(){
     return '<path class="cond' + (isLit(k) ? ' lit' : '') + '" d="M150 0 C150 46 ' + xs[i] + ' 46 ' + xs[i] + ' 92"/>';
   }).join('') + '</svg>';
   h += '<div class="orbs">' + ALTAR_LANGS.map(function(k){
-    var m = ALT_META[k], p = state.dailyProgress[k], inn = (inputDone(k) ? 1 : 0) + (vocabGoalDone(k) ? 1 : 0), out = p.outputDone ? 1 : 0, on = isLit(k);
-    return '<button class="orb' + (on ? ' lit' : '') + '" data-action="open-portal" data-lang="' + k + '" aria-haspopup="dialog" aria-label="' + m.name + ': ' +
-      (on ? 'flame lit' : 'flame dormant') + ', ' + fmtHrs(state.lifetimeHours[k]) + ' lifetime hours. Input ' + inn + ' of 2, output ' + out + ' of 1. Open ritual portal">' +
-      '<span class="orb-disc"><span class="fl" aria-hidden="true">' + m.flag + '</span></span>' +
+    var m = ALT_META[k], on = isLit(k);
+    return '<button type="button" class="orb' + (on ? ' lit' : '') + '" data-action="orb" data-lang="' + k + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + m.name + ' flame, ' +
+      (on ? 'lit today. Press and hold to put it out' : 'not lit. Press and hold to light it') + '. ' + fmtHrs(state.lifetimeHours[k]) + ' lifetime hours">' +
+      '<span class="orb-disc"><svg class="orb-ring" viewBox="0 0 100 100" aria-hidden="true"><circle class="rt" cx="50" cy="50" r="48" pathLength="100"/><circle class="rp" cx="50" cy="50" r="48" pathLength="100" stroke-dasharray="100" stroke-dashoffset="' + (on ? 0 : 100) + '"/></svg>' +
+        '<span class="fl" aria-hidden="true">' + m.flag + '</span></span>' +
       '<span class="orb-code">' + m.code + '</span>' +
       '<span class="orb-hrs">' + fmtHrs(state.lifetimeHours[k]) + ' hrs</span>' +
-      '<span class="orb-pill"><span>In: ' + inn + '/2 &bull;</span> <span>Out: ' + out + '/1</span></span></button>';
+      '<span class="orb-pill">' + (on ? 'Lit &#10003;' : 'Hold to light') + '</span></button>';
   }).join('') + '</div></div>';
   el.altarBody.innerHTML = h;
 }
 
-var portal = {lang:'ja', drag:null, max:240, prev:-1, condPrev:{}, ringPrev:{}, fx:null};
-function openPortal(trigger, lang){
-  lastFocus = trigger || document.activeElement;
-  if(ALT_META[lang]) portal.lang = lang;
-  delete portal.condPrev[portal.lang]; delete portal.ringPrev[portal.lang];     /* a fresh open fills the ring from empty, without a surge */
-  el.portal.hidden = false;
-  renderPortal(false);
-  if(el.portalScroll) el.portalScroll.scrollTop = 0;
-  try{ el.portal.focus(); }catch(e){}
+/* ---- long-press a flag circle to light (or put out) that language's flame ---- */
+var LIT_HOLD_MS = 900, litHold = null, litHoldDoneAt = 0;
+function orbEl(k){ return el.altarBody.querySelector('.orb[data-lang="' + k + '"]'); }
+/* shows t (0..1 of the hold) on the ring; holding a lit flame drains the full ring instead of filling an empty one */
+function paintOrbRing(k, t){
+  var o = orbEl(k); if(!o) return;
+  var rp = o.querySelector('.rp'); if(!rp) return;
+  var shown = isLit(k) ? 1 - t : t;
+  rp.style.strokeDashoffset = String(Math.round((1 - shown) * 1000) / 10);
+  if(t > 0) o.classList.add('holding'); else o.classList.remove('holding');
 }
-function closePortal(){
-  portal.drag = null; if(hold){ if(hold.raf) cancelAnimationFrame(hold.raf); if(hold.card && hold.card.classList) hold.card.classList.remove('holding'); hold = null; } el.targetSheet.hidden = true; el.portal.hidden = true;
-  renderAltar();
-  if(lastFocus && lastFocus.focus){ try{ lastFocus.focus(); }catch(e){} }
-}
-/* the bar's full height == today's target, and the recorded time can never exceed it */
-function mercBase(k){ return Math.max(15, targetMin(k)); }
-function mercMax(k){ return mercBase(k); }      /* hard ceiling: never above the daily target */
-function mercPct(min, k){ return Math.min(100, min / mercBase(k) * 100); }
-var RING_R = 62, RING_C = 2 * Math.PI * RING_R, SURGE_MS = 720;
-function ringOffset(f){ return RING_C * (1 - f); }
-function portalHtml(k){
-  var m = ALT_META[k], p = state.dailyProgress[k], tm = targetMin(k), cur = p.inputMinutes, due = dueCountLang(k);
-  var inOk = inputDone(k), vocOk = vocabGoalDone(k), vcount = p.reviewsToday || 0, vtarget = reviewTarget(k), outOk = p.outputDone, on = isLit(k);
-  var max = mercMax(k); portal.max = max;
-  if(tm > 0 && cur > tm) cur = tm;   /* legacy values above the goal display as exactly the goal */
-  var merc = '<div class="merc' + (inOk ? ' met' : '') + '" id="merc" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Immersion time today" aria-valuemin="0" aria-valuemax="' + max + '" aria-valuenow="' + cur +
-    '" aria-valuetext="' + fmtDur(cur) + ' of ' + fmtDur(tm) + '"><div class="merc-tube"><div class="merc-fill" id="mercFill" style="transform:translateY(' + (100 - mercPct(cur, k)) + '%)"></div></div>' +
-    '<div class="merc-cap"><div class="merc-top"><span class="merc-title">Immersion</span><button type="button" class="merc-reset" data-action="merc-reset" aria-label="Reset immersion time to zero"' + (cur ? '' : ' disabled') + '>' + icon('undo', 15) + '</button></div><span class="merc-read" id="mercRead" aria-live="polite">' + mercReadHtml(cur, k) + '</span>' +
-    '<span class="merc-check" aria-hidden="true">' + icon('check', 18) + '</span></div></div>';
-  var vtext = vocOk ? 'Done (' + vcount + '/' + vtarget + ')' : vcount + '/' + vtarget + ' \u00b7 ' + due + ' due';
-  var vocab = '<button class="vcard' + (vocOk ? ' done' : '') + '" data-action="portal-review" aria-label="Vocabulary, ' + (vocOk ? 'completed, ' : '') + vcount + ' of ' + vtarget + ' daily reviews, ' + due + ' due. Start reviewing"><b>Vocabulary</b>' +
-    '<span class="vbadge">' + (vocOk ? icon('check', 13) : '') + vtext + '</span></button>';
-  var out = '<button class="out-card" data-action="toggle-output" aria-pressed="' + (outOk ? 'true' : 'false') + '" aria-label="Output. ' + (outOk ? 'Completed, tap to undo' : 'Press and hold to ignite') + '"><span class="out-badge" aria-hidden="true">' + icon('check', 16) + '</span>' +
-    '<span class="out-ring">' + icon('mic', 34) + '</span><span class="out-label">Output</span><span class="out-hint" aria-hidden="true">' + (outOk ? 'Tap to undo' : 'Hold to ignite') + '</span></button>';
-  var inLit = inOk && vocOk;
-  /* what changed since the last render decides whether the energy surges up the conduit (and the ring waits for it) */
-  var done = (inOk ? 1 : 0) + (vocOk ? 1 : 0) + (outOk ? 1 : 0), f = done / 3;
-  var pc = portal.condPrev[k], pf = portal.ringPrev[k];
-  var newL = !!(pc && inLit && !pc.l), newR = !!(pc && outOk && !pc.r), surging = newL || newR;
-  portal.condPrev[k] = {l:inLit, r:outOk}; portal.ringPrev[k] = f;
-  portal.fx = {k:k, f:f, newL:newL, newR:newR, surging:surging, on:on, inLit:inLit, outOk:outOk};
-  var shown = pf === undefined ? 0 : pf;
-  var cond = '<svg class="pconduits" viewBox="0 0 100 46" aria-hidden="true">' +
-    '<path class="cd' + (inLit && !newL ? ' lit' : '') + '" id="pcL" d="M50 0 C50 26 28 20 28 46"/><path class="cd' + (outOk && !newR ? ' lit' : '') + '" id="pcR" d="M50 0 C50 26 78 20 78 46"/>' +
-    '<path class="sg" id="sgL" d="M50 0 C50 26 28 20 28 46"/><path class="sg" id="sgR" d="M50 0 C50 26 78 20 78 46"/></svg>';
-  var ring = '<svg class="p-ring' + (f >= 1 && !surging ? ' full' : '') + '" viewBox="0 0 132 132" aria-hidden="true"><circle class="rt" cx="66" cy="66" r="' + RING_R + '"/>' +
-    '<circle class="rp" id="pRing" cx="66" cy="66" r="' + RING_R + '" stroke-dasharray="' + RING_C.toFixed(2) + '" style="stroke-dashoffset:' + ringOffset(shown).toFixed(2) + 'px;opacity:' + (shown > 0 ? 1 : 0) + '"/></svg>';
-  return '<div class="p-emblem' + (on && !surging ? ' lit' : '') + '" id="pEmblem" role="img" aria-label="' + m.name + ', ' + done + ' of 3 rites complete' + (on ? ', flame ignited' : ', flame not yet lit') + '">' + ring + '<span class="fl" aria-hidden="true">' + m.flag + '</span><span class="p-code" lang="' + (k === 'en' ? 'en' : k) + '">' + m.native + '</span></div>' +
-    cond + '<div class="chambers"><div class="pcol">' + merc + vocab + '</div>' + out + '</div>';
-}
-/* conduits are drawn in real pixels so a travelling pulse keeps its shape and the paths always meet the emblem and both chambers */
-function layoutConduits(){
-  try{
-    var svg = el.portalBody.querySelector('.pconduits'), pcol = el.portalBody.querySelector('.pcol'), oc = el.portalBody.querySelector('.out-card');
-    if(!svg || !pcol || !oc) return;
-    var r = svg.getBoundingClientRect(), a = pcol.getBoundingClientRect(), b = oc.getBoundingClientRect();
-    if(!r.width) return;
-    var W = Math.round(r.width * 10) / 10, xm = W / 2, xl = Math.round((a.left + a.width / 2 - r.left) * 10) / 10, xr = Math.round((b.left + b.width / 2 - r.left) * 10) / 10;
-    svg.setAttribute('viewBox', '0 0 ' + W + ' 46');
-    var dl = 'M' + xm + ' 0 C' + xm + ' 26 ' + xl + ' 20 ' + xl + ' 46', dr = 'M' + xm + ' 0 C' + xm + ' 26 ' + xr + ' 20 ' + xr + ' 46';
-    ['pcL', 'sgL'].forEach(function(id){ var n = svg.querySelector('#' + id); if(n) n.setAttribute('d', dl); });
-    ['pcR', 'sgR'].forEach(function(id){ var n = svg.querySelector('#' + id); if(n) n.setAttribute('d', dr); });
-  }catch(e){}
-}
-/* Settles the visuals for the freshly rendered portal. A task that just finished sends a pulse of light UP its conduit; when it lands the
-   emblem takes the hit, the progress ring fills and (all three done) the flame ignites. Everything else updates immediately. */
-function playPortalFx(ignite){
-  var fx = portal.fx; if(!fx) return;
-  var k = fx.k;
-  function settle(){
-    if(portal.lang !== k || el.portal.hidden) return;
-    var ring = $('#pRing'), em = $('#pEmblem');
-    if(ring){
-      try{ void ring.getBoundingClientRect(); }catch(e){}
-      ring.style.strokeDashoffset = ringOffset(fx.f).toFixed(2) + 'px'; ring.style.opacity = fx.f > 0 ? 1 : 0;
-      if(ring.parentNode && ring.parentNode.classList) ring.parentNode.classList.toggle('full', fx.f >= 1);
-    }
-    var l = $('#pcL'), r = $('#pcR');
-    if(l && l.classList) l.classList.toggle('lit', fx.inLit);
-    if(r && r.classList) r.classList.toggle('lit', fx.outOk);
-    if(em && em.classList && fx.on) em.classList.add('lit');
-  }
-  function hit(){
-    var em = $('#pEmblem'); if(!em || !em.classList) return;
-    em.classList.remove('impact'); try{ void em.offsetWidth; }catch(e){}
-    em.classList.add('impact'); setTimeout(function(){ em.classList.remove('impact'); }, 800);
-    if(ignite){ em.classList.add('ignite'); setTimeout(function(){ em.classList.remove('ignite'); }, 1100); }
-  }
-  var animate = fx.surging && !REDUCED, packets = 0;
-  if(animate){
-    [['pcL', 'sgL', fx.newL], ['pcR', 'sgR', fx.newR]].forEach(function(t){
-      if(!t[2]) return;
-      var base = $('#' + t[0]), sg = $('#' + t[1]);
-      if(!base || !sg || !base.getTotalLength || !sg.animate) return;
-      var len = base.getTotalLength(), seg = Math.max(26, len * .22);
-      sg.style.strokeDasharray = seg.toFixed(1) + ' ' + (len * 2).toFixed(1);
-      sg.style.opacity = 1;
-      var a = sg.animate([{strokeDashoffset:-(len - seg)}, {strokeDashoffset:seg}], {duration:SURGE_MS, easing:'cubic-bezier(.45,0,.25,1)'});
-      a.onfinish = a.oncancel = function(){ sg.style.opacity = 0; };
-      packets++;
-    });
-  }
-  if(!packets){ settle(); if(ignite) hit(); return; }
-  triggerHaptic(8);
-  setTimeout(function(){ settle(); hit(); triggerHaptic(14); }, SURGE_MS - 40);
-}
-function renderPortal(ignite){
-  var k = portal.lang, m = ALT_META[k], focusAct = null;
-  try{ var ae = document.activeElement; if(ae && ae.getAttribute && el.portal.contains && el.portal.contains(ae)) focusAct = ae.getAttribute('data-action') || (ae.id === 'merc' ? 'merc' : null); }catch(e){}
-  $('#portalTitle').textContent = m.name + ' Ritual Portal';
-  el.portalBody.innerHTML = portalHtml(k);
-  layoutConduits();
-  playPortalFx(ignite);
-  if(focusAct){
-    try{
-      var tgt = focusAct === 'merc' ? $('#merc') : $('#portalBody [data-action="' + focusAct + '"]');
-      if(tgt && tgt.focus) tgt.focus();
-    }catch(e){}
-  }
-}
-/* One-way: newMinutes = max(previous, incoming). Only an explicit reset (force) can lower it. */
-function setInputMinutes(k, min, force){
-  var p = state.dailyProgress[k];
-  min = Math.max(0, Math.min(720, Math.round(min / 5) * 5));
-  if(!force){ min = Math.min(mercMax(k), min); min = Math.max(p.inputMinutes, min); }
-  if(min === p.inputMinutes){ renderPortal(false); return; }
-  p.inputMinutes = min; p.inAt = Date.now();
+function toggleLit(k){
+  var p = state.dailyProgress[k]; if(!p) return;
+  var wasLit = !!p.lit;
+  p.lit = !wasLit; p.litAt = Date.now();
+  triggerHaptic(wasLit ? 8 : 'success');
   afterTracking(false);
+  flushSync();                                   /* the flame state goes to the cloud right away */
+  if(!wasLit){ var o = orbEl(k); if(o){ o.classList.add('ignite'); setTimeout(function(){ o.classList.remove('ignite'); }, 900); } }
+  else toast(ALT_META[k].flag + ' ' + ALT_META[k].name + ' flame put out');
 }
-function toggleOutput(k){
-  var p = state.dailyProgress[k];
-  p.outputDone = !p.outputDone; p.outAt = Date.now();
-  triggerHaptic(p.outputDone ? [10, 30, 14] : 8);
-  afterTracking(false);
-}
-/* ---- Hold to Ignite: press and hold ~1.2s to charge the Output ring ---- */
-var HOLD_MS = 1200, hold = null, holdDoneAt = 0;
-function setCharge(card, v){ if(card && card.style) card.style.setProperty('--chg', String(v)); }
-function sparkBurst(card){
-  var ring = card && card.querySelector && card.querySelector('.out-ring'); if(!ring || REDUCED) return;
-  for(var i = 0; i < 18; i++){
-    var sp = document.createElement('i'), ang = (Math.PI * 2 * i / 18) + Math.random() * .3, dist = 46 + Math.random() * 44;
-    sp.className = 'spark';
-    sp.style.setProperty('--dx', Math.round(Math.cos(ang) * dist) + 'px'); sp.style.setProperty('--dy', Math.round(Math.sin(ang) * dist) + 'px');
-    sp.style.animationDelay = Math.round(Math.random() * 60) + 'ms';
-    ring.appendChild(sp);
-    (function(n){ setTimeout(function(){ if(n.parentNode) n.parentNode.removeChild(n); }, 1000); })(sp);
+function litFrame(){
+  var h = litHold; if(!h) return;
+  var now = performance.now();
+  if(h.releasing){
+    h.t = Math.max(0, h.t - (now - h.t0) / 300); h.t0 = now;
+    paintOrbRing(h.k, h.t);
+    if(h.t <= 0){ litHold = null; return; }
+    h.raf = requestAnimationFrame(litFrame); return;
   }
-}
-function holdFrame(){
-  if(!hold) return;
-  var now = performance.now(), v;
-  if(hold.releasing){
-    v = Math.max(0, hold.v - (now - hold.t0) / 350);
-    setCharge(hold.card, v);
-    if(v <= 0){ hold.card.classList.remove('holding'); hold = null; return; }
-    hold.v = v; hold.t0 = now; hold.raf = requestAnimationFrame(holdFrame); return;
-  }
-  v = Math.min(1, (now - hold.t0) / HOLD_MS);
-  hold.v = v; setCharge(hold.card, v);
-  if(v >= 1){
-    var k = portal.lang; hold = null; holdDoneAt = Date.now();
-    triggerHaptic([14, 40, 22]);
-    var p = state.dailyProgress[k]; p.outputDone = true; p.outAt = Date.now();
-    afterTracking(false);
-    var nc = $('.out-card'); if(nc){ nc.classList.add('holding'); setCharge(nc, 1); sparkBurst(nc); setTimeout(function(){ nc.classList.remove('holding'); }, 900); }
+  h.t = Math.min(1, (now - h.t0) / LIT_HOLD_MS);
+  paintOrbRing(h.k, h.t);
+  if(h.t >= 1){
+    litHold = null; litHoldDoneAt = Date.now(); detachLitWatch();
+    toggleLit(h.k);
     return;
   }
-  hold.raf = requestAnimationFrame(holdFrame);
+  h.raf = requestAnimationFrame(litFrame);
 }
-function holdStart(card, id){
-  if(state.dailyProgress[portal.lang].outputDone) return;
-  if(hold && hold.raf) cancelAnimationFrame(hold.raf);
-  var v0 = hold ? hold.v : 0;
-  hold = {card:card, id:id, v:v0, t0:performance.now() - v0 * HOLD_MS, releasing:false, raf:0};
-  card.classList.add('holding'); triggerHaptic(4);
-  hold.raf = requestAnimationFrame(holdFrame);
+function litStart(k, id){
+  if(litHold && litHold.raf) cancelAnimationFrame(litHold.raf);
+  var t0 = litHold && litHold.k === k ? litHold.t : 0;
+  litHold = {k:k, id:id, t:t0, t0:performance.now() - t0 * LIT_HOLD_MS, releasing:false, raf:0};
+  triggerHaptic('light');
+  attachLitWatch();
+  litHold.raf = requestAnimationFrame(litFrame);
 }
-function holdRelease(id){
-  if(!hold || (id !== undefined && id !== hold.id)) return;
-  hold.releasing = true; hold.t0 = performance.now();
-  if(hold.raf) cancelAnimationFrame(hold.raf);
-  hold.raf = requestAnimationFrame(holdFrame);
+function litRelease(id){
+  var h = litHold; if(!h || (id !== undefined && id !== h.id)) return;
+  detachLitWatch();
+  h.releasing = true; h.t0 = performance.now();
+  if(h.raf) cancelAnimationFrame(h.raf);
+  h.raf = requestAnimationFrame(litFrame);
 }
-el.portalBody.addEventListener('pointerdown', function(e){
-  var c = e.target.closest && e.target.closest('.out-card'); if(!c || (e.button !== undefined && e.button > 0)) return;
-  try{ c.setPointerCapture(e.pointerId); }catch(err){}
-  holdStart(c, e.pointerId);
+function litWatchUp(e){ litRelease(e.pointerId); }
+function attachLitWatch(){ window.addEventListener('pointerup', litWatchUp); window.addEventListener('pointercancel', litWatchUp); }
+function detachLitWatch(){ window.removeEventListener('pointerup', litWatchUp); window.removeEventListener('pointercancel', litWatchUp); }
+el.altarBody.addEventListener('pointerdown', function(e){
+  var o = e.target.closest && e.target.closest('.orb'); if(!o || (e.button !== undefined && e.button > 0)) return;
+  litStart(o.getAttribute('data-lang'), e.pointerId);
 });
-el.portalBody.addEventListener('pointerup', function(e){ holdRelease(e.pointerId); });
-el.portalBody.addEventListener('pointercancel', function(e){ holdRelease(e.pointerId); });
-el.portalBody.addEventListener('contextmenu', function(e){ if(e.target.closest && e.target.closest('.out-card')) e.preventDefault(); });
-el.portalBody.addEventListener('keydown', function(e){
-  var c = e.target.closest && e.target.closest('.out-card'); if(!c || e.repeat) return;
-  if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); if(state.dailyProgress[portal.lang].outputDone) toggleOutput(portal.lang); else holdStart(c, 'kb'); }
+el.altarBody.addEventListener('contextmenu', function(e){ if(e.target.closest && e.target.closest('.orb')) e.preventDefault(); });
+el.altarBody.addEventListener('keydown', function(e){
+  var o = e.target.closest && e.target.closest('.orb'); if(!o || e.repeat) return;
+  if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); litStart(o.getAttribute('data-lang'), 'kb'); }
 });
-el.portalBody.addEventListener('keyup', function(e){ if(e.key === 'Enter' || e.key === ' ') holdRelease('kb'); });
-/* Opens the study screen on the deck of this language with the most cards due. */
-function reviewLang(k){
-  var best = null, bestN = 0, now = Date.now();
-  state.decks.forEach(function(d){
-    var n = 0;
-    d.cards.forEach(function(c){ if(!c.sample && cardBase(c, d) === k && (!c.dueDate || Date.parse(c.dueDate) <= now)) n++; });
-    if(n > bestN){ best = d; bestN = n; }
-  });
-  if(!best){ toast('Nothing due for ' + ALT_META[k].name + ' right now'); return; }
-  closePortal();
-  if(state.activeDeckId !== best.id) setActive(best.id);
-  sess = null; flipped = false;
-  showTab('study');
-  toast('Reviewing ' + best.name + ' · ' + bestN + ' due');
-}
-/* live preview while the mercury bar is dragged; committed on release */
-function mercPreview(min){
-  var max = portal.max, tm = targetMin(portal.lang);
-  min = Math.max(Math.min(state.dailyProgress[portal.lang].inputMinutes, max), Math.min(max, Math.max(0, min)));
-  var fill = $('#mercFill'), rd = $('#mercRead'), mc = $('#merc');
-  if(fill) fill.style.transform = 'translateY(' + (100 - mercPct(min, portal.lang)) + '%)';
-  if(rd) rd.innerHTML = mercReadHtml(min, portal.lang);
-  if(mc){ mc.classList.toggle('met', min >= tm); mc.classList.add('dragging'); }
-  if(min !== portal.prev){ portal.prev = min; triggerHaptic(4); }
-}
-function mercFromEvent(e, tube){
-  var r = tube.getBoundingClientRect(), ratio = r.height ? 1 - (e.clientY - r.top) / r.height : 0;
-  var clamped = Math.max(0, Math.min(1, ratio));
-  var calc = Math.round(clamped * mercBase(portal.lang) / 5) * 5;
-  return Math.min(mercMax(portal.lang), Math.max(0, calc));
-}
-el.portalBody.addEventListener('pointerdown', function(e){
-  if(e.target.closest && e.target.closest('.merc-reset')) return;
-  var m = e.target.closest && e.target.closest('.merc'); if(!m) return;
-  var tube = m.querySelector('.merc-tube'); if(!tube) return;
-  portal.drag = {tube:tube, id:e.pointerId, m:m}; portal.prev = -1;
-  try{ m.setPointerCapture(e.pointerId); }catch(err){}
-  if(e.cancelable) e.preventDefault();
-  mercPreview(mercFromEvent(e, tube));
-});
-el.portalBody.addEventListener('pointermove', function(e){
-  if(!portal.drag || e.pointerId !== portal.drag.id) return;
-  portal.drag.y = e.clientY;                         /* coalesce: one visual update per frame */
-  if(portal.drag.raf) return;
-  portal.drag.raf = (window.requestAnimationFrame || function(f){ return setTimeout(f, 16); })(function(){
-    var d = portal.drag; if(!d) return; d.raf = 0;
-    mercPreview(mercFromEvent({clientY:d.y}, d.tube));
-  });
-});
-function endMercDrag(e, commit){
-  if(!portal.drag || e.pointerId !== portal.drag.id) return;
-  var d = portal.drag; portal.drag = null;
-  if(d.raf){ try{ (window.cancelAnimationFrame || clearTimeout)(d.raf); }catch(err){} d.raf = 0; }
-  try{ d.m.releasePointerCapture(d.id); }catch(err){}
-  if(commit) setInputMinutes(portal.lang, mercFromEvent(e, d.tube)); else renderPortal(false);
-}
-el.portalBody.addEventListener('pointerup', function(e){ endMercDrag(e, true); });
-el.portalBody.addEventListener('pointercancel', function(e){ endMercDrag(e, false); });
-el.portalBody.addEventListener('keydown', function(e){
-  var m = e.target.closest && e.target.closest('.merc'); if(!m) return;
-  var cur = state.dailyProgress[portal.lang].inputMinutes, d = 0;
-  if(e.key === 'ArrowUp' || e.key === 'ArrowRight') d = 15;
-  else if(e.key === 'PageUp') d = 60;
-  if(!d) return;
-  e.preventDefault(); setInputMinutes(portal.lang, cur + d);
-});
+el.altarBody.addEventListener('keyup', function(e){ if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); litRelease('kb'); } });
 
-/* ---- horizontal swipe between the three portals (EN <-> JA <-> KO, looping) ---- */
-var SWIPE = {id:null, x0:0, y0:0, mode:'', t:null};
-function portalNeighbor(dir){
-  var i = ALTAR_LANGS.indexOf(portal.lang);
-  return ALTAR_LANGS[(i + dir + ALTAR_LANGS.length) % ALTAR_LANGS.length];
-}
-function swapPortal(dir, fromX){
-  var title = $('#portalTitle'), body = el.portalBody;
-  function commit(){
-    portal.lang = portalNeighbor(dir); portal.drag = null;
-    delete portal.condPrev[portal.lang]; delete portal.ringPrev[portal.lang];
-    renderPortal(false);
-    if(el.portalScroll) el.portalScroll.scrollTop = 0;
-  }
-  if(REDUCED || !body.animate){ commit(); return; }
-  portal.swiping = true;
-  var dist = Math.max(60, Math.min(160, (el.portalScroll && el.portalScroll.clientWidth || 320) * .4));
-  var out = body.animate([{transform:'translateX(' + (fromX || 0) + 'px)', opacity:1}, {transform:'translateX(' + (-dir * dist) + 'px)', opacity:0}], {duration:140, easing:'ease-in', fill:'forwards'});
-  if(title && title.animate) title.animate([{opacity:1}, {opacity:0}], {duration:140, fill:'forwards'});
-  var done = false;
-  function finish(){
-    if(done) return; done = true;
-    body.style.transform = '';
-    commit();
-    var b2 = el.portalBody;
-    try{ b2.getAnimations().forEach(function(a){ a.cancel(); }); if(title) title.getAnimations().forEach(function(a){ a.cancel(); }); }catch(e){}
-    var inn = b2.animate([{transform:'translateX(' + (dir * dist) + 'px)', opacity:0}, {transform:'translateX(0)', opacity:1}], {duration:220, easing:'cubic-bezier(.2,.8,.2,1)'});
-    if(title && title.animate) title.animate([{opacity:0}, {opacity:1}], {duration:220});
-    inn.onfinish = function(){ portal.swiping = false; };
-    inn.oncancel = function(){ portal.swiping = false; };
-    setTimeout(function(){ portal.swiping = false; }, 400);
-    triggerHaptic(6);
-  }
-  out.onfinish = finish;
-  setTimeout(finish, 260);      /* fallback if the animation never reports finished (e.g. hidden tab) */
-}
-function swipeReset(snap){
-  var body = el.portalBody;
-  if(snap && body && body.animate && !REDUCED){ try{ body.animate([{transform:body.style.transform || 'translateX(0)'}, {transform:'translateX(0)'}], {duration:160, easing:'ease-out'}); }catch(e){} }
-  if(body && body.style) body.style.transform = '';
-  SWIPE.id = null; SWIPE.mode = '';
-}
-if(el.portalScroll){
-  el.portalScroll.addEventListener('pointerdown', function(e){
-    if(portal.swiping || !el.targetSheet.hidden) return;
-    var tg = e.target;
-    /* the Immersion slider (and its reset button) own vertical drags: never start a swipe from there */
-    if(tg && tg.closest && tg.closest('.merc')){ SWIPE.id = null; SWIPE.mode = 'slider'; return; }
-    SWIPE.id = e.pointerId; SWIPE.x0 = e.clientX; SWIPE.y0 = e.clientY; SWIPE.mode = '';
-  });
-  el.portalScroll.addEventListener('pointermove', function(e){
-    if(SWIPE.id === null || e.pointerId !== SWIPE.id || portal.drag) return;
-    var dx = e.clientX - SWIPE.x0, dy = e.clientY - SWIPE.y0;
-    if(!SWIPE.mode){
-      if(Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      SWIPE.mode = (Math.abs(dx) > Math.abs(dy) * 1.5) ? 'h' : 'v';     /* lock the gesture axis once */
-      if(SWIPE.mode === 'h' && typeof holdRelease === 'function') holdRelease();   /* a swipe that began on Output cancels its charge */
-    }
-    if(SWIPE.mode === 'h' && el.portalBody.style) el.portalBody.style.transform = 'translateX(' + Math.round(dx * .55) + 'px)';
-  });
-  var endSwipe = function(e){
-    if(SWIPE.id === null || e.pointerId !== SWIPE.id){ if(SWIPE.mode === 'slider') SWIPE.mode = ''; return; }
-    var dx = e.clientX - SWIPE.x0, dy = e.clientY - SWIPE.y0, mode = SWIPE.mode;
-    var go = e.type === 'pointerup' && mode === 'h' && Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy) * 1.5 && !portal.drag;
-    var fromX = Math.round(dx * .55);
-    SWIPE.id = null; SWIPE.mode = '';
-    if(mode === 'h') holdDoneAt = Date.now();      /* the click that follows a swipe must not toggle Output */
-    if(go) swapPortal(dx < 0 ? 1 : -1, fromX);
-    else swipeReset(mode === 'h');
-  };
-  el.portalScroll.addEventListener('pointerup', endSwipe);
-  el.portalScroll.addEventListener('pointercancel', endSwipe);
-}
-
-/* daily target sheet */
-var tgt = {lang:'ja', min:120};
-function renderTargetSheet(){
-  el.targetVal.textContent = fmtHrs(tgt.min / 60);
-  el.targetSub.textContent = ALT_META[tgt.lang].flag + ' ' + ALT_META[tgt.lang].name;
-  el.targetChips.innerHTML = [0.5, 1, 1.5, 2, 3, 4].map(function(h){
-    return '<button type="button" class="' + (tgt.min === h * 60 ? 'is-on' : '') + '" data-action="target-set" data-h="' + h + '">' + h + 'h</button>';
-  }).join('');
-}
-function openTarget(trigger){
-  lastFocus = trigger || document.activeElement;
-  tgt = {lang:portal.lang, min:targetMin(portal.lang)};
-  renderTargetSheet(); showSheet(el.targetSheet);
-}
-function closeTargetSheet(){
-  el.targetSheet.hidden = true;
-  if(!el.portal.hidden){ try{ $('#portalTargetBtn').focus(); }catch(e){} }
-}
-function saveTarget(){
-  var k = tgt.lang;
-  state.dailyTargets[k] = {hours:tgt.min / 60, at:Date.now()};
-  el.targetSheet.hidden = true;
-  toast(ALT_META[k].name + ' target: ' + fmtHrs(tgt.min / 60) + ' hrs a day');
-  afterTracking(false);
-  flushSync();
-  if(!el.portal.hidden){ try{ $('#portalTargetBtn').focus(); }catch(e){} }
-}
-el.targetSheet.addEventListener('click', function(e){ if(e.target === el.targetSheet) closeTargetSheet(); });
 function renderAll(){
   settleDay();
   renderStreak();
   renderAltar();
-  if(!el.portal.hidden) renderPortal(false);
   renderExpedition();
   renderCloud();
   renderStudy(); renderManage(); renderTargetSelect();
@@ -4391,23 +4081,7 @@ document.addEventListener('click', function(e){
     case 'cloud-signin': signInEmail(); break;
     case 'cloud-signout': signOutUser(); break;
     case 'open-streak': openStreak(t); break;
-    case 'open-portal': openPortal(t, t.getAttribute('data-lang')); break;
-    case 'portal-back': closePortal(); break;
-    case 'portal-target': openTarget(t); break;
-    case 'portal-review': reviewLang(portal.lang); break;
-    case 'toggle-output':
-      /* real pointer taps: only the completed state can be undone (charging is by hold); detail 0 = scripted/assistive activation */
-      if(Date.now() - holdDoneAt < 800) break;
-      if((e.detail || 0) === 0 || state.dailyProgress[portal.lang].outputDone) toggleOutput(portal.lang);
-      else toast('Press and hold to ignite');
-      break;
-    case 'merc-reset': setInputMinutes(portal.lang, 0, true); triggerHaptic(8); break;
-    case 'inmin': setInputMinutes(portal.lang, state.dailyProgress[portal.lang].inputMinutes + Number(t.getAttribute('data-d'))); break;
-    case 'target-close': closeTargetSheet(); break;
-    case 'target-minus': tgt.min = Math.max(0, tgt.min - 15); renderTargetSheet(); break;
-    case 'target-plus': tgt.min = Math.min(720, tgt.min + 15); renderTargetSheet(); break;
-    case 'target-set': tgt.min = Math.round(Number(t.getAttribute('data-h')) * 60); renderTargetSheet(); break;
-    case 'target-save': saveTarget(); break;
+    case 'orb': if((e.detail || 0) === 0) toggleLit(t.getAttribute('data-lang')); else if(Date.now() - litHoldDoneAt > 600) toast('Press and hold to light this flame'); break;
     case 'open-map': openMap(t, t.getAttribute('data-lang')); break;
     case 'open-hours-map': openMap(t, t.getAttribute('data-lang'), 'hours'); break;
     case 'map-lang': setMapLang(t.getAttribute('data-lang')); break;
@@ -4423,7 +4097,7 @@ document.addEventListener('click', function(e){
       if(did){ setActive(did); renderAll(); toast('Active deck: ' + deckById(did).name); }
       break;
     case 'study-deck': showTab('study'); break;
-    case 'deck-portal': showTab('altar'); openPortal(t, t.getAttribute('data-lang')); break;
+    case 'deck-portal': showTab('altar'); break;
     case 'open-deck': if(did){ manageDeckId = did; disarm(); renderManage(); } break;
     case 'back-decks': triggerHaptic('light'); manageDeckId = null; disarm(); renderManage(); try{ var scr = document.querySelector('.screen.active') || document.querySelector('.screen:not([hidden])'); if(scr) scr.scrollTop = 0; window.scrollTo(0,0); }catch(_){} break;
     case 'delete-deck':
@@ -4466,7 +4140,7 @@ document.addEventListener('toggle', function(e){
    gesture) the button's normal click runs exactly once. This way a handler that rebuilds the DOM can never remove the switch mid-toggle.
    No script ever clicks or toggles a switch. Left alone on purpose: the flashcard itself, the Immersion slider and everything inside the portal's
    swipe area (Output hold card, Vocabulary card, reset) and the header pill carousel, because a switch there would change their drag/hold/swipe behaviour. */
-var HX_SKIP = '#portalBody, #topCarousel, [data-hx="off"]';
+var HX_SKIP = '.orb, #topCarousel, [data-hx="off"]';
 function hxEligible(b){ return !b.querySelector(':scope > .hx-sw') && !b.closest(HX_SKIP); }
 function hxAttach(b){
   var sw = document.createElement('input');
@@ -4523,7 +4197,7 @@ var mapResizeT = null;
 window.addEventListener('resize', function(){ if(el.mapSheet.hidden) return; clearTimeout(mapResizeT); mapResizeT = setTimeout(function(){ renderMap(false); }, 120); });
 document.addEventListener('keydown', function(e){
   if(anySheetOpen()){
-    if(e.key === 'Escape'){ if(!el.targetSheet.hidden) closeTargetSheet(); else if(!el.portal.hidden) closePortal(); else closeAnySheet(); }
+    if(e.key === 'Escape') closeAnySheet();
     return;
   }
   var tag = (e.target.tagName || '').toLowerCase();
